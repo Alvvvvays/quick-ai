@@ -1,0 +1,13 @@
+bin/
+obj/
+.vs/
+*.exe
+*.msi
+*.cab
+*.pdb
+*.log
+*.tmp
+*.dat
+*.qah
+.env
+.env.*

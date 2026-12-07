@@ -1,0 +1,141 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Background="#FAF9F6" SnapsToDevicePixels="True" UseLayoutRounding="True">
+  <Grid.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="#385746"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="8,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="7"
+                    Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#96A99B"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#6C8975"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.72"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Tool" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Width" Value="32"/><Setter Property="Height" Value="32"/>
+      <Setter Property="Padding" Value="6"/><Setter Property="Margin" Value="2,0"/>
+    </Style>
+    <Style x:Key="QuietTextBox" TargetType="TextBox">
+      <Setter Property="Foreground" Value="#28332C"/><Setter Property="CaretBrush" Value="#325B47"/>
+      <Setter Property="SelectionBrush" Value="#9DB7A0"/><Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+        <ScrollViewer x:Name="PART_ContentHost" Background="Transparent" Focusable="False" Padding="{TemplateBinding Padding}"/>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Grid.Resources>
+  <Grid.RowDefinitions>
+    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <Border x:Name="Header" Background="#FAF9F6" BorderBrush="#E1E4DA" BorderThickness="0,0,0,1" Padding="22,13,14,13">
+    <DockPanel LastChildFill="False">
+      <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+        <Border Width="30" Height="30" VerticalAlignment="Center" Background="#254B3E" CornerRadius="9">
+          <Path Width="18" Height="18" Stretch="Uniform" Stroke="#FAF9F6" StrokeThickness="1.6"
+                StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                Data="M 3,3 L 14,3 Q 16,3 16,5 L 16,12 Q 16,14 14,14 L 8,14 L 4,17 L 4,14 L 3,14 Q 1,14 1,12 L 1,5 Q 1,3 3,3 Z M 5,7 L 12,7 M 5,10 L 10,10"/>
+        </Border>
+        <TextBlock Margin="10,0,0,1" VerticalAlignment="Center" FontSize="23" FontFamily="Georgia" Foreground="#253C30" Text="Quick AI"/>
+      </StackPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="NewButton" Style="{StaticResource Tool}" ToolTip="新对话（Ctrl+N）" AutomationProperties.Name="新对话">
+          <Path Stroke="#45594A" StrokeThickness="1.5" Data="M 2,8 L 14,8 M 8,2 L 8,14" Width="16" Height="16"/>
+        </Button>
+        <Button x:Name="HistoryButton" Style="{StaticResource Tool}" ToolTip="提问历史" AutomationProperties.Name="提问历史">
+          <Path Stroke="#45594A" StrokeThickness="1.45" StrokeLineJoin="Round" StrokeEndLineCap="Round" Width="16" Height="16"
+                Data="M 1.6,2.4 L 1.6,6 L 5.2,6 M 1.9,5.8 A 6.3,6.3 0 1 1 2.2,11 M 8.1,4.2 L 8.1,8.1 L 11.1,10"/>
+        </Button>
+        <Button x:Name="HideButton" Style="{StaticResource Tool}" ToolTip="收起为悬浮球（Esc）" AutomationProperties.Name="收起为悬浮球">
+          <Path Stroke="#45594A" StrokeThickness="1.5" Width="16" Height="16" Data="M 2,8 L 14,8"/>
+        </Button>
+      </StackPanel>
+    </DockPanel>
+  </Border>
+  <Border Grid.Row="1" x:Name="Notice" Background="#FFF1D5" Padding="22,6" Visibility="Collapsed">
+    <TextBlock x:Name="NoticeText" Foreground="#795622" FontSize="12" TextWrapping="Wrap"/>
+  </Border>
+  <Grid Grid.Row="2">
+    <ScrollViewer x:Name="ConversationScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel x:Name="Messages" Margin="23,18,23,4"/>
+    </ScrollViewer>
+    <StackPanel x:Name="Welcome" VerticalAlignment="Center" Margin="30,8,24,12">
+      <Grid Width="45" Height="38" HorizontalAlignment="Left" Margin="0,0,0,15">
+        <Path Fill="#DDE7DB" Data="M 14,3 Q 14,0 18,0 L 40,0 Q 44,0 44,4 L 44,18 Q 44,22 40,22 L 36,22 L 36,27 L 29,22 L 17,22 Q 14,22 14,18 Z"/>
+        <Path Fill="#FAF9F6" Stroke="#41604B" StrokeThickness="1.4" StrokeLineJoin="Round"
+          Data="M 2,12 Q 2,8 6,8 L 28,8 Q 32,8 32,12 L 32,25 Q 32,29 28,29 L 13,29 L 6,35 L 6,29 Q 2,29 2,25 Z M 9,16 L 24,16 M 9,21 L 20,21"/>
+      </Grid>
+      <TextBlock Text="有什么想问的？" Foreground="#273B2E" FontSize="27" FontWeight="DemiBold"/>
+      <TextBlock x:Name="WelcomeHint" Foreground="#58665B" FontSize="13" TextWrapping="Wrap" Margin="1,7,0,0"/>
+      <Button x:Name="SetupButton" Content="配置 API  →" HorizontalAlignment="Left" Background="#E6EDE3" Foreground="#2C543C"
+              FontSize="12" FontWeight="DemiBold" Margin="0,17,0,0" Padding="10,5"/>
+    </StackPanel>
+  </Grid>
+  <Border Grid.Row="3" x:Name="Composer" Margin="18,10,18,0" Padding="13,9,9,9" CornerRadius="12" Background="#FFFFFF"
+          BorderThickness="1" BorderBrush="#AFBDAF">
+    <StackPanel>
+    <Border x:Name="AttachmentTray" CornerRadius="7" Background="#EFF3EC" Padding="6" Margin="0,0,0,6" Visibility="Collapsed">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Image x:Name="AttachmentPreview" Width="48" Height="38" Stretch="Uniform"/>
+        <StackPanel Grid.Column="1" Margin="8,0,5,0" VerticalAlignment="Center">
+          <TextBlock x:Name="AttachmentName" Foreground="#304C3B" FontSize="12" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="AttachmentMeta" Foreground="#596B5D" FontSize="11" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <Button Grid.Column="2" x:Name="RemoveImageButton" Content="×" FontSize="17" Width="27" Height="28" Padding="0"
+                ToolTip="移除图片" AutomationProperties.Name="移除图片"/>
+      </Grid>
+    </Border>
+    <TextBlock x:Name="AttachmentFeedback" Visibility="Collapsed" Foreground="#795622" FontSize="12" Margin="0,0,0,4" TextWrapping="Wrap"/>
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBox x:Name="Question" AutomationProperties.Name="输入你的问题" Style="{StaticResource QuietTextBox}"
+               VerticalAlignment="Center" FontSize="15" Margin="0,0,8,0" MinHeight="27" MaxHeight="112"
+               Padding="1,3" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
+      <TextBlock x:Name="Placeholder" IsHitTestVisible="False" VerticalAlignment="Center" Margin="1,0,0,0"
+                 Foreground="#737E73" FontSize="15" Text="输入你的问题…"/>
+      <Button Grid.Column="1" x:Name="AddImageButton" Width="32" Height="36" Margin="0,0,5,0" Padding="6" VerticalAlignment="Bottom"
+              ToolTip="添加或替换图片（PNG、JPEG），也可粘贴截图" AutomationProperties.Name="添加图片">
+        <Path Width="18" Height="18" Stroke="#47614F" StrokeThickness="1.4" StrokeLineJoin="Round"
+              Data="M 3,2.5 L 15,2.5 Q 16,2.5 16,3.5 L 16,14.5 Q 16,15.5 15,15.5 L 3,15.5 Q 2,15.5 2,14.5 L 2,3.5 Q 2,2.5 3,2.5 Z M 2.5,13 L 7,8.5 L 10,11.5 L 12,9.5 L 15.5,13 M 12,5.5 A 0.9,0.9 0 1 1 11.9,5.5"/>
+      </Button>
+      <Button Grid.Column="2" x:Name="SendButton" AutomationProperties.Name="发送问题" ToolTip="发送（Enter），换行（Shift+Enter）"
+              Background="#254B3E" Width="36" Height="36" Padding="7" VerticalAlignment="Bottom">
+        <Grid Width="17" Height="17">
+          <Path x:Name="SendGlyph" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round"
+                StrokeEndLineCap="Round" Data="M 8.5,15 L 8.5,2 M 2.5,8 L 8.5,2 L 14.5,8"/>
+          <Rectangle x:Name="StopGlyph" Fill="#FFFFFF" Width="11" Height="11" RadiusX="2" RadiusY="2" Visibility="Collapsed"/>
+        </Grid>
+      </Button>
+    </Grid>
+    </StackPanel>
+  </Border>
+  <Grid Grid.Row="4" Margin="19,7,21,9">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Button x:Name="ModelButton" HorizontalAlignment="Left" Padding="4,2" ToolTip="设置：模型、API Key、快捷键和窗口外观" AutomationProperties.Name="模型与窗口设置">
+      <StackPanel Orientation="Horizontal">
+        <Ellipse x:Name="ModelDot" Fill="#7D8A7D" Width="6" Height="6" VerticalAlignment="Center"/>
+        <TextBlock x:Name="ModelName" FontFamily="Segoe UI" FontSize="12" Margin="7,0,5,0" MaxWidth="170" TextTrimming="CharacterEllipsis" Foreground="#546557"/>
+        <Path Width="8" Height="4" VerticalAlignment="Center" Data="M 0,0 L 4,3.5 L 8,0" Stroke="#748174" StrokeThickness="1"/>
+      </StackPanel>
+    </Button>
+    <Border x:Name="WordSlot" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0,1">
+      <TextBlock x:Name="FooterWord" VerticalAlignment="Center" FontSize="11"
+                 Foreground="#626F64" TextWrapping="NoWrap"/>
+    </Border>
+  </Grid>
+</Grid>
