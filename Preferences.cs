@@ -29,6 +29,8 @@ namespace QuickAI
         internal Hotkey Shortcut { get; private set; }
         internal int OrbSize { get; private set; }
         internal int OrbOpacity { get; private set; }
+        internal bool OrbEnabled { get; private set; }
+        internal bool HideOrbInFullscreen { get; private set; }
         private string Warning { get; set; }
 
         private Preferences(string apiKey, string model)
@@ -38,6 +40,8 @@ namespace QuickAI
             Shortcut = Hotkey.Default;
             OrbSize = DefaultOrbSize;
             OrbOpacity = DefaultOrbOpacity;
+            OrbEnabled = true;
+            HideOrbInFullscreen = true;
         }
 
         private static string FilePath
@@ -78,7 +82,9 @@ namespace QuickAI
                     return new Preferences(parts[1], parts[0]) {
                         Shortcut = shortcut,
                         OrbSize = ReadNumber(parts, 3, MinOrbSize, MaxOrbSize, DefaultOrbSize),
-                        OrbOpacity = ReadNumber(parts, 4, MinOrbOpacity, MaxOrbOpacity, DefaultOrbOpacity)
+                        OrbOpacity = ReadNumber(parts, 4, MinOrbOpacity, MaxOrbOpacity, DefaultOrbOpacity),
+                        OrbEnabled = ReadOrbFlag(parts, 5),
+                        HideOrbInFullscreen = ReadOrbFlag(parts, 6)
                     };
                 }
                 finally
@@ -118,10 +124,17 @@ namespace QuickAI
                 value >= minimum && value <= maximum ? value : fallback;
         }
 
+        private static bool ReadOrbFlag(string[] fields, int index)
+        {
+            bool value;
+            return index < fields.Length && bool.TryParse(fields[index], out value) ? value : true;
+        }
+
         private void SaveFile(string path)
         {
             byte[] plain = Utf8.GetBytes(string.Join("\n", Model, ApiKey, Shortcut.Serialize(),
-                OrbSize.ToString(CultureInfo.InvariantCulture), OrbOpacity.ToString(CultureInfo.InvariantCulture)));
+                OrbSize.ToString(CultureInfo.InvariantCulture), OrbOpacity.ToString(CultureInfo.InvariantCulture),
+                OrbEnabled ? "true" : "false", HideOrbInFullscreen ? "true" : "false"));
             byte[] cipher;
             try
             {
@@ -196,11 +209,15 @@ namespace QuickAI
             startupNote.Visibility = autoStart.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
             autoStart.IsChecked = startEnabled;
             var shortcutBox = (TextBox)dialog.FindName("ShortcutBox");
+            var orbEnabled = (CheckBox)dialog.FindName("OrbEnabled");
+            var hideInFullscreen = (CheckBox)dialog.FindName("HideOrbInFullscreen");
             var sizeSlider = (Slider)dialog.FindName("OrbSizeSlider");
             var opacitySlider = (Slider)dialog.FindName("OrbOpacitySlider");
             var preview = (Border)dialog.FindName("OrbPreview");
             var sizeValue = (TextBlock)dialog.FindName("OrbSizeValue");
             var opacityValue = (TextBlock)dialog.FindName("OrbOpacityValue");
+            orbEnabled.IsChecked = current.OrbEnabled;
+            hideInFullscreen.IsChecked = current.HideOrbInFullscreen;
             sizeSlider.Minimum = MinOrbSize;
             sizeSlider.Maximum = MaxOrbSize;
             sizeSlider.Value = current.OrbSize;
@@ -219,6 +236,8 @@ namespace QuickAI
             sizeSlider.ValueChanged += delegate { updatePreview(); };
             opacitySlider.ValueChanged += delegate { updatePreview(); };
             ((Button)dialog.FindName("DefaultOrb")).Click += delegate {
+                orbEnabled.IsChecked = true;
+                hideInFullscreen.IsChecked = true;
                 sizeSlider.Value = DefaultOrbSize;
                 opacitySlider.Value = DefaultOrbOpacity;
             };
@@ -258,7 +277,9 @@ namespace QuickAI
                 var candidate = new Preferences(secret, id) {
                     Shortcut = shortcut,
                     OrbSize = (int)Math.Round(sizeSlider.Value),
-                    OrbOpacity = (int)Math.Round(opacitySlider.Value)
+                    OrbOpacity = (int)Math.Round(opacitySlider.Value),
+                    OrbEnabled = orbEnabled.IsChecked == true,
+                    HideOrbInFullscreen = hideInFullscreen.IsChecked == true
                 };
                 try
                 {
@@ -476,9 +497,19 @@ namespace QuickAI
     <Grid Margin='0,15,0,7'>
       <TextBlock Text='窗口外观 · 悬浮球' FontWeight='SemiBold' VerticalAlignment='Center'/>
       <Button x:Name='DefaultOrb' HorizontalAlignment='Right' Content='恢复默认' Height='26' MinWidth='66'
-              FontSize='12' Padding='8,0' AutomationProperties.Name='恢复悬浮球默认外观'/>
+              FontSize='12' Padding='8,0' AutomationProperties.Name='恢复悬浮球默认设置'/>
     </Grid>
-    <Grid>
+    <WrapPanel Margin='0,1,0,4'>
+      <CheckBox x:Name='OrbEnabled' Content='显示悬浮球' Margin='0,0,16,5' FontSize='13'
+                Padding='4,0,0,0' VerticalContentAlignment='Center'
+                ToolTip='关闭后仍可通过托盘菜单或全局快捷键打开问答窗口。'/>
+      <CheckBox x:Name='HideOrbInFullscreen' Content='全屏应用中自动隐藏' Margin='0,0,0,5' FontSize='13'
+                Padding='4,0,0,0' VerticalContentAlignment='Center' IsEnabled='{Binding IsChecked, ElementName=OrbEnabled}'/>
+    </WrapPanel>
+    <Grid x:Name='OrbAppearance' IsEnabled='{Binding IsChecked, ElementName=OrbEnabled}'>
+      <Grid.Style><Style TargetType='Grid'>
+        <Style.Triggers><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5'/></Trigger></Style.Triggers>
+      </Style></Grid.Style>
       <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='104'/></Grid.ColumnDefinitions>
       <StackPanel Margin='0,0,16,0' VerticalAlignment='Center'>
         <Grid>

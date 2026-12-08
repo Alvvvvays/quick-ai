@@ -18,13 +18,14 @@ namespace QuickAI
         private const int NearestMonitor = 2;
         private readonly Action restore;
         private readonly DispatcherTimer dragTimer;
+        private readonly DispatcherTimer fullscreenTimer;
         private HwndSource source;
-        private IntPtr handle, anchorHandle;
+        private IntPtr handle, anchorHandle, orbMonitor;
         private int diameter = 48;
         private PixelPoint? savedCenter;
         private PixelPoint pressedAt;
         private double gripX, gripY, thresholdX, thresholdY;
-        private bool holding, dragging, layoutQueued;
+        private bool holding, dragging, layoutQueued, presenting, hideForFullscreen;
 
         internal FloatingOrb(Action restore)
         {
@@ -48,6 +49,10 @@ namespace QuickAI
             Content = face;
             dragTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(24) };
             dragTimer.Tick += TrackDrag;
+            fullscreenTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) {
+                Interval = TimeSpan.FromMilliseconds(300)
+            };
+            fullscreenTimer.Tick += CheckFullscreen;
             IsVisibleChanged += delegate { if (!IsVisible) EndGesture(); };
         }
 
@@ -78,7 +83,7 @@ namespace QuickAI
             source.AddHook(WindowProc);
         }
 
-        internal void ShowOrb(Window anchor, int diameter, int opacityPercent)
+        internal void ShowOrb(Window anchor, int diameter, int opacityPercent, bool hideInFullscreen)
         {
             Dispatcher.VerifyAccess();
             this.diameter = Math.Max(28, Math.Min(96, diameter));
@@ -86,15 +91,45 @@ namespace QuickAI
             Opacity = Math.Max(10, Math.Min(100, opacityPercent)) / 100.0;
             anchorHandle = anchor == null ? IntPtr.Zero : new WindowInteropHelper(anchor).Handle;
             new WindowInteropHelper(this).EnsureHandle();
+            presenting = true;
+            hideForFullscreen = hideInFullscreen;
             PositionOrb();
-            if (!IsVisible) Show();
-            PositionOrb();
+            UpdateOrbVisibility();
+            if (hideForFullscreen) fullscreenTimer.Start();
+            else fullscreenTimer.Stop();
+        }
+
+        internal void StopPresentation()
+        {
+            presenting = false;
+            fullscreenTimer.Stop();
+            if (IsVisible) Hide();
+        }
+
+        private void CheckFullscreen(object sender, EventArgs args)
+        {
+            if (!holding) UpdateOrbVisibility();
+        }
+
+        private void UpdateOrbVisibility()
+        {
+            if (!presenting) return;
+            if (hideForFullscreen && FullscreenForeground.IsOnMonitor(orbMonitor, handle, anchorHandle))
+            {
+                if (IsVisible) Hide();
+            }
+            else if (!IsVisible)
+            {
+                Show();
+                PositionOrb();
+            }
         }
 
         private void PositionOrb()
         {
             IntPtr monitor = savedCenter.HasValue ? MonitorFromPoint(savedCenter.Value, NearestMonitor)
                 : MonitorFromWindow(anchorHandle, NearestMonitor);
+            orbMonitor = monitor;
             MonitorInfo info;
             if (!TryMonitor(monitor, out info)) return;
             double scale = MonitorScale(monitor);
@@ -118,11 +153,13 @@ namespace QuickAI
 
         private void QueueLayout()
         {
-            if (layoutQueued || !IsVisible || Dispatcher.HasShutdownStarted) return;
+            if (layoutQueued || !presenting || Dispatcher.HasShutdownStarted) return;
             layoutQueued = true;
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate {
                 layoutQueued = false;
-                if (handle != IntPtr.Zero && IsVisible && !holding) PositionOrb();
+                if (handle == IntPtr.Zero || !presenting || holding) return;
+                PositionOrb();
+                UpdateOrbVisibility();
             }));
         }
 
@@ -201,6 +238,7 @@ namespace QuickAI
             IntPtr monitor = MonitorFromPoint(p, NearestMonitor);
             MonitorInfo info;
             if (!TryMonitor(monitor, out info)) return;
+            orbMonitor = monitor;
             int size = Math.Max(1, (int)Math.Round(diameter * MonitorScale(monitor)));
             Place(info.Work, p.X - (int)Math.Round(gripX * size), p.Y - (int)Math.Round(gripY * size), size, true);
         }
@@ -244,6 +282,9 @@ namespace QuickAI
             EndGesture();
             dragTimer.Stop();
             dragTimer.Tick -= TrackDrag;
+            presenting = false;
+            fullscreenTimer.Stop();
+            fullscreenTimer.Tick -= CheckFullscreen;
             if (source != null && !source.IsDisposed) source.RemoveHook(WindowProc);
             handle = IntPtr.Zero;
             base.OnClosed(e);

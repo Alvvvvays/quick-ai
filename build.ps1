@@ -18,7 +18,7 @@ foreach ($library in $libraries) {
     $options += '/reference:' + (Join-Path $framework $library)
 }
 $sources = @('Program.cs', 'MainWindow.cs', 'MainWindow.Images.cs', 'AttachedImage.cs', 'MarkdownAnswer.cs', 'MarkdownBlocks.cs', 'MarkdownInline.cs', 'MarkdownMath.cs',
-    'Preferences.cs', 'StartupRegistration.cs', 'ApiClient.cs', 'Hotkey.cs', 'DesktopShell.cs', 'FloatingOrb.cs', 'WordDeck.cs',
+    'Preferences.cs', 'StartupRegistration.cs', 'ApiClient.cs', 'Hotkey.cs', 'DesktopShell.cs', 'FloatingOrb.cs', 'FullscreenForeground.cs', 'WordDeck.cs',
     'QuestionArchive.cs', 'HistoryWindow.cs')
 foreach ($source in $sources) { $options += Join-Path $PSScriptRoot $source }
 & $compiler @options

@@ -7,8 +7,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Quick AI")]
 [assembly: AssemblyDescription("Windows 桌面快捷问答")]
 [assembly: AssemblyProduct("Quick AI")]
-[assembly: AssemblyVersion("0.5.1.0")]
-[assembly: AssemblyFileVersion("0.5.1.0")]
+[assembly: AssemblyVersion("0.5.2.0")]
+[assembly: AssemblyFileVersion("0.5.2.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace QuickAI

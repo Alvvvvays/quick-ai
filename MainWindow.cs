@@ -155,8 +155,10 @@ namespace QuickAI
             Find<System.Windows.Shapes.Rectangle>("StopGlyph").Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             send.ToolTip = busy ? "停止生成" : "发送（Enter），换行（Shift+Enter）";
             AutomationProperties.SetName(send, busy ? "停止生成" : "发送问题");
-            Find<Button>("HideButton").ToolTip = AnswerToDismiss() == null
-                ? "收起为悬浮球（Esc）" : "收起为悬浮球（Esc），下次打开新对话";
+            var hide = Find<Button>("HideButton");
+            string hideLabel = preferences.OrbEnabled ? "收起为悬浮球" : "隐藏窗口";
+            hide.ToolTip = hideLabel + (AnswerToDismiss() == null ? "（Esc）" : "（Esc），下次打开新对话");
+            AutomationProperties.SetName(hide, hideLabel);
         }
 
         private async void QuestionKeyDown(object sender, KeyEventArgs args)
@@ -208,19 +210,20 @@ namespace QuickAI
 
         private void ShowOrb()
         {
+            if (!preferences.OrbEnabled) return;
             if (orb == null)
             {
                 orb = new FloatingOrb(ShowPanel);
                 orb.Closed += delegate { orb = null; };
             }
-            orb.ShowOrb(this, preferences.OrbSize, preferences.OrbOpacity);
+            orb.ShowOrb(this, preferences.OrbSize, preferences.OrbOpacity, preferences.HideOrbInFullscreen);
         }
 
         private void HideAsOrb(ChatTurn completedAnswer)
         {
             if (exiting || dialogOpen || !IsVisible) return;
-            ShowOrb();
             Hide();
+            ShowOrb();
             if (completedAnswer != null && completedAnswer == AnswerToDismiss()) ClearConversation();
         }
 
@@ -259,8 +262,8 @@ namespace QuickAI
                 return;
             }
             if (WindowState == WindowState.Minimized) WindowState = expandedState;
+            if (orb != null) orb.StopPresentation();
             if (!IsVisible) { NextWord(); Show(); }
-            if (orb != null && orb.IsVisible) orb.Hide();
             Activate();
             question.Focus();
             Keyboard.Focus(question);
@@ -301,7 +304,7 @@ namespace QuickAI
             try
             {
                 var updated = Preferences.Edit(this, preferences, ApplySettings);
-                if (updated != null) { preferences = updated; UpdatePreferences(); }
+                if (updated != null) { preferences = updated; UpdatePreferences(); UpdateComposer(); }
             }
             finally { dialogOpen = false; question.Focus(); }
         }
