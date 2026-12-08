@@ -10,14 +10,14 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Quick AI 安装程序")]
 [assembly: AssemblyProduct("Quick AI")]
-[assembly: AssemblyVersion("0.5.2.0")]
-[assembly: AssemblyFileVersion("0.5.2.0")]
+[assembly: AssemblyVersion("0.5.3.0")]
+[assembly: AssemblyFileVersion("0.5.3.0")]
 
 namespace QuickAI.Setup
 {
     internal static class Installer
     {
-        private const string ProductCode = "{C91248FA-F583-426E-A227-514100050002}";
+        private const string ProductCode = "{C91248FA-F583-426E-A227-514100050003}";
         private const string UpgradeCode = "{B7EB05D3-BF56-4015-AEAD-B102AA8508C3}";
         internal static readonly string AppPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "QuickAI", "QuickAI.exe");
@@ -145,7 +145,7 @@ namespace QuickAI.Setup
             title = new Label { Text = verb + " Quick AI", AutoSize = true, Font = new Font(Font.FontFamily,18,FontStyle.Bold),
                 ForeColor = Color.FromArgb(36,68,53), Margin = new Padding(0,0,0,8) };
             grid.Controls.Add(title,0,0);
-            grid.Controls.Add(new Label { Text = "版本 0.5.2   ·   当前 Windows 用户", AutoSize = true,
+            grid.Controls.Add(new Label { Text = "版本 0.5.3   ·   当前 Windows 用户", AutoSize = true,
                 Margin = new Padding(1,0,0,9) },0,1);
             message = new Label { Text = Path.GetDirectoryName(Installer.AppPath), Dock = DockStyle.Fill,
                 AutoEllipsis = true, Margin = new Padding(1,3,0,0) };

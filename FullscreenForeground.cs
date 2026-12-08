@@ -51,14 +51,16 @@ namespace QuickAI
             // A maximized desktop app can cover rcMonitor with its custom title bar on displays
             // without a taskbar. Standard captioned maximization is still windowed mode.
             if ((style & (Maximized | Caption)) == (Maximized | Caption)) return false;
-            // Requiring the client to reach each edge also distinguishes the narrow reveal strip of
-            // an auto-hidden taskbar. A one-pixel DWM frame inset can occur on a scaled display.
+            // A player can overscan a physical pixel. Leaving even one pixel uncovered can instead
+            // be an auto-hidden taskbar's reveal strip. The DWM frame may round a pixel inwards.
             return screen.Left < screen.Right && screen.Top < screen.Bottom &&
-                client.Left == screen.Left && client.Top == screen.Top &&
-                client.Right == screen.Right && client.Bottom == screen.Bottom &&
+                ReachesEdge(screen.Left, client.Left) && ReachesEdge(screen.Top, client.Top) &&
+                ReachesEdge(client.Right, screen.Right) && ReachesEdge(client.Bottom, screen.Bottom) &&
                 frame.Left <= screen.Left + 1 && frame.Top <= screen.Top + 1 &&
                 frame.Right >= screen.Right - 1 && frame.Bottom >= screen.Bottom - 1;
         }
+
+        private static bool ReachesEdge(int outer, int inner) { return outer == inner || (long)outer - inner == 1; }
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct PixelRect { internal int Left, Top, Right, Bottom; }
