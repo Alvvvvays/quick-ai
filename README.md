@@ -2,7 +2,7 @@
 
 Windows 上的轻量快捷问答窗口。用全局快捷键呼出，打字或贴一张截图，读完收起。支持 OpenAI、DeepSeek 和自定义 OpenAI 兼容接口。
 
-[下载 Windows 安装包](https://github.com/Alvvvvays/quick-ai/releases/latest) · [查看更新](https://github.com/Alvvvvays/quick-ai/releases) · [MIT 许可证](LICENSE)
+[下载 Windows 安装包](https://github.com/Alvvvvays/quick-ai/releases/latest) · [首次使用图解](docs/quickstart.png) · [查看更新](https://github.com/Alvvvvays/quick-ai/releases) · [MIT 许可证](LICENSE)
 
 <p>
   <img src="docs/home.png" width="47%" alt="Quick AI 主窗口和常用操作">
@@ -14,6 +14,12 @@ Windows 上的轻量快捷问答窗口。用全局快捷键呼出，打字或贴
 1. 在 Windows 10 / 11 上解压发布包，运行 `QuickAI-Setup.exe`。已有旧版时，先右键托盘图标选择「退出」。当前安装包未进行 Windows 代码签名。
 2. 打开 Quick AI，点「配置 API」或左下角的模型名，选服务商，填入自己的 API Key 和模型 ID，点「保存」。安装包不含共享密钥或额度，调用费用由所选服务商从你自己的 API 账户结算。
 3. 按 `Ctrl + Alt + 空格` 唤起，输入问题后按 Enter。截图可直接粘贴，也可以拖入 PNG 或 JPEG 文件。
+
+<details>
+<summary>展开图文说明，跟着 DeepSeek 示例完成第一次提问</summary>
+
+<img src="docs/quickstart.png" width="640" alt="Quick AI 快速上手，从安装、创建 DeepSeek 密钥和填写配置到发出第一问">
+</details>
 
 | 服务商 | 如何设置 |
 | --- | --- |
