@@ -1,0 +1,34 @@
+﻿Quick AI 0.6.0  |  Windows 10 / 11
+
+一、安装
+解压后双击 QuickAI-Setup.exe，按提示安装。已装旧版请先右键托盘图标，选择「退出」。
+程序安装在当前 Windows 账户下。首次安装可选择登录时自动启动。
+
+二、连接自己的 API
+打开 Quick AI，点「配置 API」或左下角的模型名。选择下面任意一种方式。
+
+• DeepSeek
+  登录 https://platform.deepseek.com/api_keys 创建自己的 API Key，并确认账户有可用额度。
+  选择「DeepSeek」，粘贴密钥，保留默认的 deepseek-flash，点「保存」。
+  Flash 可用于图文提问。V4 Pro 仅支持文字。Quick AI 默认使用非思考模式。
+
+• OpenAI
+  选择「OpenAI」，填写自己的 API Key 和项目可用的模型 ID，点「保存」。
+  密钥管理见 https://platform.openai.com/api-keys
+
+• 其他兼容服务
+  选择「自定义兼容」，填写服务商提供的 HTTPS Base URL、API Key 和模型 ID。
+  接口需支持 Bearer 认证和流式 Chat Completions。可直接填写以 /chat/completions 结尾的完整地址。
+  只填写可信的服务器地址。更改地址后请重新填写密钥，确认内容无误再发送。
+
+三、随手提问
+Ctrl + Alt + 空格  呼出或收起窗口，可在设置中修改
+Enter  发送      Shift + Enter  换行      Esc  收起
+Ctrl + V  粘贴截图，也可拖入一张 PNG 或 JPEG
+Ctrl + H  搜索历史与收藏      Ctrl + N  新建对话并清空草稿
+
+回答生成中收起窗口，下次打开还能接着看。看完、没有草稿时再收起，下次就是新对话。
+
+安装包不含密钥或试用额度。调用费用由你选择的服务商从你的 API 账户结算。
+提问及附图会发给该服务商，请遵守所在单位的数据保密要求。不要向他人发送密钥或配置文件。
+本版本未进行 Windows 代码签名。项目主页 https://github.com/Alvvvvays/quick-ai

@@ -9,10 +9,10 @@ namespace QuickAI
 {
     internal static class MarkdownBlocks
     {
-        private static readonly Brush Rule = ColorBrush(197, 207, 197);
-        private static readonly Brush Header = ColorBrush(227, 236, 225);
-        private static readonly Brush Stripe = ColorBrush(242, 245, 239);
-        private static readonly Brush CodeBackground = ColorBrush(236, 239, 233);
+        private static readonly Brush Rule = ColorBrush(204, 219, 210);
+        private static readonly Brush Header = ColorBrush(226, 239, 231);
+        private static readonly Brush Stripe = ColorBrush(242, 247, 243);
+        private static readonly Brush CodeBackground = ColorBrush(236, 242, 238);
         private static readonly Brush QuoteRule = ColorBrush(131, 156, 134);
         private static readonly FontFamily CodeFont = new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI");
         private const int MaxTableColumns = 24;
@@ -262,7 +262,7 @@ namespace QuickAI
 
         private static void WriteParagraph(BlockCollection blocks, IList<string> lines, ref int i)
         {
-            var p = new Paragraph { Margin = new Thickness(0,0,0,6) };
+            var p = new Paragraph { Margin = new Thickness(0,0,0,7) };
             var text = new StringBuilder();
             List<string> cells;
             TextAlignment[] alignment;
@@ -464,7 +464,8 @@ namespace QuickAI
         private static void WriteTable(BlockCollection blocks, IList<string> lines, ref int i,
             List<string> header, TextAlignment[] alignment)
         {
-            var table = new Table { CellSpacing = 0, FontSize = 13, Margin = new Thickness(0,4,0,8) };
+            var table = new Table { CellSpacing = 0, FontSize = 13.5, LineHeight = 20, Background = Brushes.White,
+                Margin = new Thickness(0,4,0,8) };
             for (int col = 0; col < alignment.Length; col++)
                 table.Columns.Add(new TableColumn { Width = new GridLength(1, GridUnitType.Star) });
             var group = new TableRowGroup();

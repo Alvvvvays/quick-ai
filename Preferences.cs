@@ -17,6 +17,10 @@ namespace QuickAI
     internal sealed class Preferences
     {
         private const string DefaultModel = "gpt-5.4-mini";
+        private const string DeepSeekModel = "deepseek-flash";
+        private const string DeepSeekPro = "deepseek-v4-pro";
+        private const int OpenAI = 0, DeepSeek = 1, Custom = 2;
+        private const string ProfilesVersion = "profiles-v1";
         private const int DefaultOrbSize = 48;
         private const int DefaultOrbOpacity = 80;
         private const int MinOrbSize = 28, MaxOrbSize = 96;
@@ -24,8 +28,22 @@ namespace QuickAI
         private const string LoadWarning = "无法读取已保存的设置。请重新填写后保存，或点击取消保留原文件。";
         private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
 
-        internal string ApiKey { get; private set; }
-        internal string Model { get; private set; }
+        private sealed class Profile
+        {
+            internal readonly string Endpoint, Model, Key;
+            internal Profile(string endpoint, string model, string key)
+            {
+                Endpoint = endpoint;
+                Model = model;
+                Key = key;
+            }
+        }
+
+        private readonly Profile[] profiles;
+        private readonly int provider;
+        internal string Endpoint { get { return profiles[provider].Endpoint; } }
+        internal string ApiKey { get { return profiles[provider].Key; } }
+        internal string Model { get { return profiles[provider].Model; } }
         internal Hotkey Shortcut { get; private set; }
         internal int OrbSize { get; private set; }
         internal int OrbOpacity { get; private set; }
@@ -33,10 +51,16 @@ namespace QuickAI
         internal bool HideOrbInFullscreen { get; private set; }
         private string Warning { get; set; }
 
-        private Preferences(string apiKey, string model)
+        private Preferences(string apiKey, string model) : this(OpenAI, new[] {
+            new Profile(ApiEndpoint.OpenAI, model, apiKey),
+            new Profile(ApiEndpoint.DeepSeek, DeepSeekModel, ""),
+            new Profile("", "", "")
+        }) { }
+
+        private Preferences(int provider, Profile[] profiles)
         {
-            ApiKey = apiKey;
-            Model = model;
+            this.provider = provider;
+            this.profiles = profiles;
             Shortcut = Hotkey.Default;
             OrbSize = DefaultOrbSize;
             OrbOpacity = DefaultOrbOpacity;
@@ -79,13 +103,13 @@ namespace QuickAI
                     Hotkey shortcut = Hotkey.Default;
                     if (parts.Length >= 3 && !Hotkey.TryParse(parts[2], out shortcut))
                         throw new InvalidDataException();
-                    return new Preferences(parts[1], parts[0]) {
-                        Shortcut = shortcut,
-                        OrbSize = ReadNumber(parts, 3, MinOrbSize, MaxOrbSize, DefaultOrbSize),
-                        OrbOpacity = ReadNumber(parts, 4, MinOrbOpacity, MaxOrbOpacity, DefaultOrbOpacity),
-                        OrbEnabled = ReadOrbFlag(parts, 5),
-                        HideOrbInFullscreen = ReadOrbFlag(parts, 6)
-                    };
+                    var settings = parts.Length > 7 ? ReadProfiles(parts) : new Preferences(parts[1], parts[0]);
+                    settings.Shortcut = shortcut;
+                    settings.OrbSize = ReadNumber(parts, 3, MinOrbSize, MaxOrbSize, DefaultOrbSize);
+                    settings.OrbOpacity = ReadNumber(parts, 4, MinOrbOpacity, MaxOrbOpacity, DefaultOrbOpacity);
+                    settings.OrbEnabled = ReadOrbFlag(parts, 5);
+                    settings.HideOrbInFullscreen = ReadOrbFlag(parts, 6);
+                    return settings;
                 }
                 finally
                 {
@@ -104,7 +128,8 @@ namespace QuickAI
         private static bool StorageError(Exception ex)
         {
             return ex is IOException || ex is InvalidDataException || ex is CryptographicException ||
-                ex is UnauthorizedAccessException || ex is SecurityException || ex is DecoderFallbackException;
+                ex is UnauthorizedAccessException || ex is SecurityException ||
+                ex is DecoderFallbackException || ex is EncoderFallbackException;
         }
 
         private static bool ValidModel(string model)
@@ -130,11 +155,39 @@ namespace QuickAI
             return index < fields.Length && bool.TryParse(fields[index], out value) ? value : true;
         }
 
+        private static Preferences ReadProfiles(string[] parts)
+        {
+            int active;
+            if (parts.Length != 14 || parts[7] != ProfilesVersion ||
+                !int.TryParse(parts[8], NumberStyles.None, CultureInfo.InvariantCulture, out active) ||
+                active < OpenAI || active > Custom || !ValidModel(parts[9]) || !ValidKey(parts[10]))
+                throw new InvalidDataException();
+            string endpoint;
+            if (parts[11].Length == 0)
+            {
+                if (active == Custom || parts[12].Length != 0 || parts[13].Length != 0) throw new InvalidDataException();
+            }
+            else if (!ApiEndpoint.TryNormalizeCustom(parts[11], out endpoint) || endpoint != parts[11] ||
+                !ValidModel(parts[12]) || !ValidKey(parts[13])) throw new InvalidDataException();
+            return new Preferences(active, new[] {
+                new Profile(ApiEndpoint.OpenAI, parts[0], parts[1]),
+                new Profile(ApiEndpoint.DeepSeek, parts[9], parts[10]),
+                new Profile(parts[11], parts[12], parts[13])
+            });
+        }
+
         private void SaveFile(string path)
         {
-            byte[] plain = Utf8.GetBytes(string.Join("\n", Model, ApiKey, Shortcut.Serialize(),
+            // Older builds always send the first two fields to OpenAI. Keep those fields
+            // bound to OpenAI even when the active provider is different.
+            string data = string.Join("\n", profiles[OpenAI].Model, profiles[OpenAI].Key, Shortcut.Serialize(),
                 OrbSize.ToString(CultureInfo.InvariantCulture), OrbOpacity.ToString(CultureInfo.InvariantCulture),
-                OrbEnabled ? "true" : "false", HideOrbInFullscreen ? "true" : "false"));
+                OrbEnabled ? "true" : "false", HideOrbInFullscreen ? "true" : "false");
+            Profile deepSeek = profiles[DeepSeek], custom = profiles[Custom];
+            if (provider != OpenAI || deepSeek.Model != DeepSeekModel || deepSeek.Key.Length != 0 || custom.Endpoint.Length != 0)
+                data = string.Join("\n", data, ProfilesVersion, provider.ToString(CultureInfo.InvariantCulture),
+                    deepSeek.Model, deepSeek.Key, custom.Endpoint, custom.Model, custom.Key);
+            byte[] plain = Utf8.GetBytes(data);
             byte[] cipher;
             try
             {
@@ -230,7 +283,7 @@ namespace QuickAI
                 int opacity = (int)Math.Round(opacitySlider.Value);
                 preview.Width = preview.Height = diameter;
                 preview.Opacity = opacity / 100.0;
-                sizeValue.Text = diameter.ToString() + " 逻辑像素";
+                sizeValue.Text = diameter.ToString() + " px";
                 opacityValue.Text = opacity.ToString() + "%";
             };
             sizeSlider.ValueChanged += delegate { updatePreview(); };
@@ -244,43 +297,49 @@ namespace QuickAI
             updatePreview();
             shortcutBox.Text = current.Shortcut.Display;
             var recorder = new ShortcutRecorder(dialog, owner, shortcutBox);
-            key.Password = current.ApiKey;
-            model.Text = current.Model;
+            var profiles = new ProfileEditor(dialog, current, key, model);
+            Action<string, Control> report = delegate(string text, Control field) {
+                message.Text = text;
+                message.Visibility = Visibility.Visible;
+                if (field == null) return;
+                field.Focus();
+                field.BringIntoView();
+                var input = field as TextBox;
+                if (input != null) input.SelectAll();
+            };
+            Action dismiss = delegate {
+                if (message.Text != current.Warning) message.Visibility = Visibility.Collapsed;
+            };
+            model.TextChanged += delegate { dismiss(); };
+            key.PasswordChanged += delegate { dismiss(); };
+            ((TextBox)dialog.FindName("BaseUrl")).TextChanged += delegate { dismiss(); };
+            ((ListBox)dialog.FindName("Provider")).SelectionChanged += delegate { dismiss(); };
+            shortcutBox.TextChanged += delegate { dismiss(); };
             if (!string.IsNullOrEmpty(current.Warning))
             {
                 message.Text = current.Warning;
                 message.Visibility = Visibility.Visible;
             }
             Preferences result = null;
-            dialog.ContentRendered += delegate { key.Focus(); };
+            dialog.ContentRendered += delegate {
+                if (current.ApiKey.Length == 0) key.Focus();
+                else { model.Focus(); model.SelectAll(); }
+            };
             save.Click += delegate
             {
-                string id = model.Text.Trim();
-                string secret = key.Password.Trim();
-                if (!ValidModel(id) || !ValidKey(secret))
-                {
-                    bool modelInvalid = !ValidModel(id);
-                    message.Text = modelInvalid ? "请填写有效的模型 ID，最多 256 个字符，中间不能包含空格。" :
-                        "请粘贴有效的 API Key，或清空此栏移除密钥。";
-                    message.Visibility = Visibility.Visible;
-                    Keyboard.Focus(modelInvalid ? (IInputElement)model : key);
-                    return;
-                }
+                var candidate = profiles.Read(report);
+                if (candidate == null) return;
                 Hotkey shortcut;
                 if (!Hotkey.TryParse(shortcutBox.Text, out shortcut))
                 {
-                    message.Text = "请输入带 Ctrl 或 Alt 的组合键，例如 Ctrl + Shift + J。";
-                    message.Visibility = Visibility.Visible;
-                    shortcutBox.Focus();
+                    report("请输入带 Ctrl 或 Alt 的组合键，例如 Ctrl + Shift + J。", shortcutBox);
                     return;
                 }
-                var candidate = new Preferences(secret, id) {
-                    Shortcut = shortcut,
-                    OrbSize = (int)Math.Round(sizeSlider.Value),
-                    OrbOpacity = (int)Math.Round(opacitySlider.Value),
-                    OrbEnabled = orbEnabled.IsChecked == true,
-                    HideOrbInFullscreen = hideInFullscreen.IsChecked == true
-                };
+                candidate.Shortcut = shortcut;
+                candidate.OrbSize = (int)Math.Round(sizeSlider.Value);
+                candidate.OrbOpacity = (int)Math.Round(opacitySlider.Value);
+                candidate.OrbEnabled = orbEnabled.IsChecked == true;
+                candidate.HideOrbInFullscreen = hideInFullscreen.IsChecked == true;
                 try
                 {
                     bool startRequested = autoStart.IsChecked == true;
@@ -290,18 +349,15 @@ namespace QuickAI
                         else persist();
                     }))
                     {
-                        message.Text = "此快捷键已被占用，或由系统保留。请换一个组合键再保存。";
-                        message.Visibility = Visibility.Visible;
-                        shortcutBox.Focus();
+                        report("此快捷键已被占用或由系统保留，请换一个组合键。", shortcutBox);
                         return;
                     }
                 }
                 catch (Exception ex)
                 {
                     if (!StorageError(ex)) throw;
-                    message.Text = ex is StartupRegistration.WriteError ? ex.Message :
-                        "保存失败。请检查本机磁盘空间及本地应用数据目录的写入权限，再试一次。";
-                    message.Visibility = Visibility.Visible;
+                    report(ex is StartupRegistration.WriteError ? ex.Message :
+                        "保存失败。请检查可用磁盘空间和本机应用数据目录的写入权限。", null);
                     return;
                 }
                 result = candidate;
@@ -312,9 +368,231 @@ namespace QuickAI
             return result;
         }
 
+        // Keep drafts isolated, including edits made before the user switches providers.
+        private sealed class ProfileEditor
+        {
+            private sealed class Draft
+            {
+                internal string Address, Model, SavedKey, Input = "";
+                internal bool Remove, RequireKey;
+
+                internal Draft(Profile profile)
+                {
+                    Address = profile.Endpoint;
+                    Model = profile.Model;
+                    SavedKey = profile.Key;
+                    // Display a shorter base URL only if it maps back to the exact stored destination.
+                    const string suffix = "/chat/completions";
+                    if (Address != ApiEndpoint.DeepSeek && Address.EndsWith(suffix, StringComparison.Ordinal))
+                    {
+                        string baseUrl = Address.Substring(0, Address.Length - suffix.Length), normalized;
+                        if (ApiEndpoint.TryNormalizeCustom(baseUrl, out normalized) && normalized == Address)
+                            Address = baseUrl;
+                    }
+                }
+
+                internal string Key
+                {
+                    get
+                    {
+                        string typed = Input.Trim();
+                        return typed.Length == 0 && !Remove ? SavedKey : typed;
+                    }
+                }
+            }
+
+            private readonly ListBox provider;
+            private readonly PasswordBox key;
+            private readonly TextBox model, address;
+            private readonly TextBlock hint, addressHint;
+            private readonly Button action;
+            private readonly FrameworkElement customPanel, deepSeekModels;
+            private readonly Draft[] drafts;
+            private int selected;
+            private bool loading, original, restore;
+
+            private Draft Current { get { return drafts[selected]; } }
+
+            internal ProfileEditor(Window dialog, Preferences current, PasswordBox key, TextBox model)
+            {
+                this.key = key;
+                this.model = model;
+                provider = (ListBox)dialog.FindName("Provider");
+                address = (TextBox)dialog.FindName("BaseUrl");
+                addressHint = (TextBlock)dialog.FindName("AddressHint");
+                customPanel = (FrameworkElement)dialog.FindName("CustomAddress");
+                deepSeekModels = (FrameworkElement)dialog.FindName("DeepSeekModels");
+                hint = (TextBlock)dialog.FindName("KeyHint");
+                action = (Button)dialog.FindName("KeyAction");
+                drafts = current.profiles.Select(p => new Draft(p)).ToArray();
+                selected = provider.SelectedIndex = current.provider;
+                provider.SelectionChanged += delegate {
+                    if (provider.SelectedIndex < 0) { provider.SelectedIndex = selected; return; }
+                    if (provider.SelectedIndex == selected) return;
+                    Capture();
+                    selected = provider.SelectedIndex;
+                    ShowProfile();
+                };
+                address.TextChanged += delegate { if (!loading && selected == Custom) ChangeAddress(); };
+                ((Button)dialog.FindName("ResetCustom")).Click += delegate {
+                    drafts[Custom] = new Draft(current.profiles[Custom]);
+                    ShowProfile();
+                    address.Focus();
+                    address.SelectAll();
+                };
+                ((Button)dialog.FindName("UseFlash")).Click += delegate { model.Text = DeepSeekModel; };
+                ((Button)dialog.FindName("UsePro")).Click += delegate { model.Text = DeepSeekPro; };
+                key.PasswordChanged += delegate {
+                    if (loading) return;
+                    original = false;
+                    RefreshKey();
+                };
+                key.GotKeyboardFocus += delegate {
+                    if (original) { original = false; key.Clear(); }
+                    RefreshKey();
+                };
+                key.LostKeyboardFocus += delegate { RefreshKey(); };
+                key.PreviewMouseRightButtonDown += delegate { key.Focus(); };
+                action.Click += delegate {
+                    Current.Remove = Current.SavedKey.Length != 0 && !restore;
+                    key.Clear();
+                    RefreshKey();
+                };
+                ShowProfile();
+            }
+
+            private void Capture()
+            {
+                Current.Input = original ? "" : key.Password;
+                Current.Model = model.Text;
+            }
+
+            private void ShowProfile()
+            {
+                loading = true;
+                try
+                {
+                    key.Clear();
+                    original = Current.SavedKey.Length != 0 && !Current.Remove && Current.Input.Length == 0;
+                    key.Password = original ? Current.SavedKey : Current.Input;
+                    model.Text = Current.Model;
+                    model.ToolTip = selected == Custom ? "填写服务商提供的模型 ID" : "填写当前 API 项目可用的模型 ID";
+                    customPanel.Visibility = selected == Custom ? Visibility.Visible : Visibility.Collapsed;
+                    deepSeekModels.Visibility = selected == DeepSeek ? Visibility.Visible : Visibility.Collapsed;
+                    address.Text = selected == Custom ? Current.Address : "";
+                    RefreshKey();
+                }
+                finally { loading = false; }
+            }
+
+            private bool KeyEmpty()
+            {
+                using (var value = key.SecurePassword) return value.Length == 0;
+            }
+
+            // Never transfer even an unsaved key to a new host or tenant path.
+            private void ChangeAddress()
+            {
+                string oldUrl, newUrl;
+                ApiEndpoint.TryNormalizeCustom(Current.Address, out oldUrl);
+                ApiEndpoint.TryNormalizeCustom(address.Text, out newUrl);
+                Current.Address = address.Text;
+                if (oldUrl != newUrl)
+                {
+                    if (Current.SavedKey.Length != 0 || !KeyEmpty()) Current.RequireKey = true;
+                    Current.SavedKey = Current.Input = "";
+                    Current.Remove = original = false;
+                    key.Clear();
+                }
+                RefreshKey();
+            }
+
+            private void RefreshKey()
+            {
+                bool configured = Current.SavedKey.Length != 0;
+                bool empty = KeyEmpty();
+                if (selected == Custom)
+                {
+                    string endpoint;
+                    key.IsEnabled = ApiEndpoint.TryNormalizeCustom(Current.Address, out endpoint);
+                    addressHint.Text = !key.IsEnabled ? "请填写 HTTPS 地址，服务需支持流式 Chat Completions。" :
+                        Current.RequireKey && empty ? "地址已更改，请为新地址重新填写 API Key。" :
+                        "仅使用可信接口。密钥与提问将发送至 " + ApiEndpoint.Name(endpoint) + "。";
+                    address.ToolTip = key.IsEnabled ? endpoint : "例如 https://example.com/v1";
+                }
+                else key.IsEnabled = true;
+                if (!empty) Current.Remove = false;
+                hint.Visibility = empty || original ? Visibility.Visible : Visibility.Collapsed;
+                hint.Background = original ? System.Windows.Media.Brushes.White : null;
+                hint.Text = !key.IsEnabled ? "请先填写接口地址" : Current.Remove ? "保存后将移除密钥" :
+                    configured ? (key.IsKeyboardFocused ? "留空保留原密钥" : "已保存，点击替换") :
+                    selected == Custom ? "粘贴此接口的 API Key" : "粘贴 " + ApiEndpoint.Name(Current.Address) + " API Key";
+                restore = Current.Remove || (!original && !empty);
+                action.Content = !configured ? "清空" : restore ? "还原" : "移除";
+                action.IsEnabled = key.IsEnabled && (configured || !empty);
+                action.ToolTip = !configured ? "清空输入" : restore ? "使用原密钥" : "保存后移除此服务商的本机密钥";
+            }
+
+            internal Preferences Read(Action<string, Control> report)
+            {
+                Capture();
+                var profiles = new Profile[drafts.Length];
+                for (int offset = 0; offset < drafts.Length; offset++)
+                {
+                    int index = (selected + offset) % drafts.Length;
+                    Draft draft = drafts[index];
+                    string endpoint = draft.Address, id = draft.Model.Trim(), secret = draft.Key;
+                    string error = null;
+                    Control field = null;
+                    if (index == Custom && selected != Custom && !draft.RequireKey &&
+                        endpoint.Trim().Length == 0 && id.Length == 0 && secret.Length == 0)
+                    {
+                        profiles[index] = new Profile("", "", "");
+                        continue;
+                    }
+                    if (index == Custom && !ApiEndpoint.TryNormalizeCustom(draft.Address, out endpoint))
+                    {
+                        error = "请填写有效的 HTTPS Base URL 或完整的 Chat Completions 地址。";
+                        field = address;
+                    }
+                    else if (draft.RequireKey && secret.Length == 0)
+                    {
+                        error = "接口地址已更改，请重新填写 API Key，或还原原来的接口设置。";
+                        field = key;
+                    }
+                    else if (!ValidModel(id))
+                    {
+                        error = "请填写模型 ID，最多 256 个字符，中间不能有空格。";
+                        field = model;
+                    }
+                    else if (!ValidKey(secret))
+                    {
+                        error = "请检查 API Key，最多 4096 个字符，中间不能有空格或换行。";
+                        field = key;
+                    }
+                    if (error != null)
+                    {
+                        if (index == selected)
+                        {
+                            report(error, field);
+                            if (field == key) key.SelectAll();
+                        }
+                        else
+                        {
+                            var item = (ListBoxItem)provider.Items[index];
+                            report("请切换到「" + item.Content + "」检查设置。" + error, provider);
+                        }
+                        return null;
+                    }
+                    profiles[index] = new Profile(endpoint, id, secret);
+                }
+                return new Preferences(selected, profiles);
+            }
+        }
+
         private sealed class ShortcutRecorder : IDisposable
         {
-            private const string DefaultHint = "可直接输入，如 Ctrl + Shift + J，也可点「录制」后按组合键。";
+            private const string DefaultHint = "可输入或录制，需包含 Ctrl 或 Alt。";
             private readonly Window dialog;
             private readonly IntPtr ownerHandle;
             private readonly TextBox field;
@@ -333,7 +611,7 @@ namespace QuickAI
                 record.Click += delegate {
                     recording = !recording;
                     record.Content = recording ? "取消录制" : "录制";
-                    hint.Text = recording ? "按下组合键。按 Esc 取消录制。" : DefaultHint;
+                    hint.Text = recording ? "请按下组合键，按 Esc 取消录制。" : DefaultHint;
                     if (recording) record.Focus();
                 };
                 record.LostKeyboardFocus += delegate { Stop(); };
@@ -375,7 +653,7 @@ namespace QuickAI
                     if (GetKeyState(0x10) < 0) modifiers |= ModifierKeys.Shift;
                     if (GetKeyState(0x12) < 0 || (flags & (1L << 29)) != 0) modifiers |= ModifierKeys.Alt;
                     if (GetKeyState(0x5B) < 0 || GetKeyState(0x5C) < 0) modifiers |= ModifierKeys.Windows;
-                    if (key == Key.Tab && modifiers == ModifierKeys.None) { Stop(); return; }
+                    if (key == Key.Tab && (modifiers & ~ModifierKeys.Shift) == 0) { Stop(); return; }
                 }
                 else return;
 
@@ -403,11 +681,59 @@ namespace QuickAI
         private const string DialogXaml = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='Quick AI 设置' Width='436' SizeToContent='Height' ResizeMode='NoResize'
-        WindowStartupLocation='CenterOwner' ShowInTaskbar='False' Background='#FAF9F6'
-        Foreground='#242D29' FontFamily='Segoe UI, Microsoft YaHei UI' FontSize='14'
+        Title='Quick AI 设置' Width='470' SizeToContent='Height' ResizeMode='NoResize'
+        WindowStartupLocation='CenterOwner' ShowInTaskbar='False' Background='#F8F9F6'
+        Foreground='#203B33' FontFamily='Segoe UI, Microsoft YaHei UI' FontSize='14'
         UseLayoutRounding='True' TextOptions.TextFormattingMode='Display'>
   <Window.Resources>
+    <Style x:Key='Section' TargetType='Border'>
+      <Setter Property='Background' Value='White'/><Setter Property='CornerRadius' Value='12'/>
+      <Setter Property='BorderBrush' Value='#DFE6DF'/><Setter Property='BorderThickness' Value='1'/>
+      <Setter Property='Padding' Value='17,13,17,16'/>
+    </Style>
+    <Style x:Key='Heading' TargetType='TextBlock'>
+      <Setter Property='FontSize' Value='15'/><Setter Property='FontWeight' Value='SemiBold'/>
+      <Setter Property='Foreground' Value='#183F33'/><Setter Property='VerticalAlignment' Value='Center'/>
+      <Setter Property='Margin' Value='9,0,0,0'/>
+    </Style>
+    <Style x:Key='Icon' TargetType='Path'>
+      <Setter Property='Width' Value='18'/><Setter Property='Height' Value='18'/>
+      <Setter Property='VerticalAlignment' Value='Center'/><Setter Property='Stroke' Value='#296B52'/>
+      <Setter Property='StrokeThickness' Value='1.55'/><Setter Property='StrokeLineJoin' Value='Round'/>
+      <Setter Property='StrokeStartLineCap' Value='Round'/><Setter Property='StrokeEndLineCap' Value='Round'/>
+    </Style>
+    <Style x:Key='Note' TargetType='TextBlock'>
+      <Setter Property='FontSize' Value='12'/><Setter Property='Foreground' Value='#607269'/>
+      <Setter Property='VerticalAlignment' Value='Center'/><Setter Property='TextWrapping' Value='Wrap'/>
+    </Style>
+    <Style TargetType='Label'>
+      <Setter Property='FontSize' Value='13'/><Setter Property='Foreground' Value='#354D41'/>
+      <Setter Property='VerticalAlignment' Value='Center'/><Setter Property='Width' Value='58'/>
+      <Setter Property='Padding' Value='0'/>
+    </Style>
+    <Style TargetType='CheckBox'>
+      <Setter Property='FontSize' Value='13'/><Setter Property='Foreground' Value='#2A4036'/>
+      <Setter Property='Cursor' Value='Hand'/><Setter Property='MinHeight' Value='27'/>
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'>
+        <Border x:Name='Row' CornerRadius='5' Background='Transparent' BorderBrush='Transparent' BorderThickness='1' Padding='3,1'>
+          <DockPanel>
+            <Border x:Name='Switch' DockPanel.Dock='Right' CornerRadius='10' Width='35' Height='20' Background='#9DAAA4' Margin='10,0,0,0'>
+              <Ellipse x:Name='Knob' Fill='White' Width='14' Height='14' HorizontalAlignment='Left' Margin='3,0'/>
+            </Border>
+            <ContentPresenter VerticalAlignment='Center'/>
+          </DockPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsChecked' Value='True'>
+            <Setter TargetName='Switch' Property='Background' Value='#257556'/>
+            <Setter TargetName='Knob' Property='HorizontalAlignment' Value='Right'/>
+          </Trigger>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Row' Property='Background' Value='#F1F6F2'/></Trigger>
+          <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Row' Property='BorderBrush' Value='#43876C'/></Trigger>
+          <Trigger Property='IsEnabled' Value='False'><Setter TargetName='Row' Property='Opacity' Value='0.52'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key='SliderTrackButton' TargetType='RepeatButton'>
       <Setter Property='Focusable' Value='False'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='RepeatButton'>
@@ -415,36 +741,37 @@ namespace QuickAI
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key='AppearanceSlider' TargetType='Slider'>
-      <Setter Property='Height' Value='23'/><Setter Property='IsMoveToPointEnabled' Value='True'/>
+      <Setter Property='Height' Value='24'/><Setter Property='IsMoveToPointEnabled' Value='True'/><Setter Property='Cursor' Value='Hand'/>
       <Setter Property='SmallChange' Value='1'/><Setter Property='LargeChange' Value='10'/>
       <Setter Property='TickFrequency' Value='1'/><Setter Property='IsSnapToTickEnabled' Value='True'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Slider'>
         <Grid Background='Transparent'>
           <Track x:Name='PART_Track'>
-            <Track.DecreaseRepeatButton><RepeatButton Command='{x:Static Slider.DecreaseLarge}' Style='{StaticResource SliderTrackButton}' Background='#456B56'/></Track.DecreaseRepeatButton>
+            <Track.DecreaseRepeatButton><RepeatButton Command='{x:Static Slider.DecreaseLarge}' Style='{StaticResource SliderTrackButton}' Background='#257556'/></Track.DecreaseRepeatButton>
             <Track.Thumb><Thumb Width='16' Cursor='Hand'><Thumb.Template><ControlTemplate TargetType='Thumb'>
-              <Ellipse Height='16' VerticalAlignment='Center' Fill='#FAF9F6' Stroke='#365A47' StrokeThickness='2'/>
+              <Ellipse Height='16' VerticalAlignment='Center' Fill='White' Stroke='#256A50' StrokeThickness='2'/>
             </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
-            <Track.IncreaseRepeatButton><RepeatButton Command='{x:Static Slider.IncreaseLarge}' Style='{StaticResource SliderTrackButton}' Background='#CCD4C9'/></Track.IncreaseRepeatButton>
+            <Track.IncreaseRepeatButton><RepeatButton Command='{x:Static Slider.IncreaseLarge}' Style='{StaticResource SliderTrackButton}' Background='#DCE6DF'/></Track.IncreaseRepeatButton>
           </Track>
         </Grid>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key='Field' TargetType='Control'>
-      <Setter Property='Height' Value='40'/><Setter Property='Padding' Value='10,1'/>
-      <Setter Property='Background' Value='White'/><Setter Property='BorderBrush' Value='#C9CFC9'/>
-      <Setter Property='BorderThickness' Value='1'/><Setter Property='VerticalContentAlignment' Value='Center'/>
+      <Setter Property='Height' Value='36'/><Setter Property='Padding' Value='0'/>
+      <Setter Property='Background' Value='White'/><Setter Property='BorderBrush' Value='#CDD9D1'/>
+      <Setter Property='Foreground' Value='#183A2E'/><Setter Property='VerticalContentAlignment' Value='Center'/>
       <Setter Property='Template'>
         <Setter.Value>
           <ControlTemplate TargetType='Control'>
             <Border x:Name='Outline' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1'
-                    Background='{TemplateBinding Background}' CornerRadius='6' Padding='{TemplateBinding Padding}'>
+                    Background='{TemplateBinding Background}' CornerRadius='7' Padding='10,0'>
               <ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='Center'
                             Focusable='False' HorizontalScrollBarVisibility='Hidden' VerticalScrollBarVisibility='Hidden'/>
             </Border>
             <ControlTemplate.Triggers>
+              <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Outline' Property='BorderBrush' Value='#8DAE9E'/></Trigger>
               <Trigger Property='IsKeyboardFocusWithin' Value='True'>
-                <Setter TargetName='Outline' Property='BorderBrush' Value='#367158'/>
+                <Setter TargetName='Outline' Property='BorderBrush' Value='#267453'/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -452,102 +779,199 @@ namespace QuickAI
       </Setter>
     </Style>
     <Style TargetType='Button'>
-      <Setter Property='MinWidth' Value='76'/><Setter Property='Height' Value='35'/>
-      <Setter Property='Padding' Value='14,0'/><Setter Property='Background' Value='#F1F1ED'/>
-      <Setter Property='Foreground' Value='#32483D'/><Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='MinWidth' Value='76'/><Setter Property='Height' Value='36'/>
+      <Setter Property='Padding' Value='12,0'/><Setter Property='Background' Value='#ECF3EE'/>
+      <Setter Property='FontSize' Value='13'/><Setter Property='FontWeight' Value='SemiBold'/>
+      <Setter Property='Foreground' Value='#235943'/><Setter Property='Cursor' Value='Hand'/>
       <Setter Property='Template'>
         <Setter.Value>
           <ControlTemplate TargetType='Button'>
-            <Border x:Name='Fill' CornerRadius='6' Background='{TemplateBinding Background}'
+            <Border x:Name='Fill' CornerRadius='7' Background='{TemplateBinding Background}'
                     Padding='{TemplateBinding Padding}' BorderThickness='1' BorderBrush='Transparent'>
               <ContentPresenter VerticalAlignment='Center' HorizontalAlignment='Center'/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Fill' Property='Opacity' Value='0.88'/></Trigger>
-              <Trigger Property='IsPressed' Value='True'><Setter TargetName='Fill' Property='Opacity' Value='0.75'/></Trigger>
-              <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Fill' Property='BorderBrush' Value='#63977D'/></Trigger>
+              <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Fill' Property='BorderBrush' Value='#8BAA99'/></Trigger>
+              <Trigger Property='IsPressed' Value='True'><Setter TargetName='Fill' Property='Opacity' Value='0.78'/></Trigger>
+              <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Fill' Property='BorderBrush' Value='#45876C'/></Trigger>
+              <Trigger Property='IsEnabled' Value='False'><Setter TargetName='Fill' Property='Opacity' Value='0.48'/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key='Reset' TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
+      <Setter Property='MinWidth' Value='0'/><Setter Property='Padding' Value='6,0'/>
+      <Setter Property='FontSize' Value='12'/><Setter Property='FontWeight' Value='Normal'/>
+      <Setter Property='Height' Value='26'/><Setter Property='Background' Value='Transparent'/>
+      <Setter Property='Margin' Value='0,0,-6,0'/><Setter Property='Foreground' Value='#28664D'/>
+    </Style>
+    <Style x:Key='ProviderTab' TargetType='ListBoxItem'>
+      <Setter Property='Foreground' Value='#52685D'/><Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+      <Setter Property='FontSize' Value='13'/><Setter Property='Height' Value='30'/>
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBoxItem'>
+        <Border x:Name='Tab' Background='Transparent' BorderBrush='Transparent' BorderThickness='1' CornerRadius='6'>
+          <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Tab' Property='Background' Value='#E3EEE7'/></Trigger>
+          <Trigger Property='IsSelected' Value='True'>
+            <Setter TargetName='Tab' Property='Background' Value='White'/><Setter TargetName='Tab' Property='BorderBrush' Value='#D7E3D9'/>
+            <Setter Property='Foreground' Value='#205442'/><Setter Property='FontWeight' Value='SemiBold'/>
+          </Trigger>
+          <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Tab' Property='BorderBrush' Value='#43876C'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
   </Window.Resources>
-  <ScrollViewer VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'>
-  <StackPanel Margin='26,22,26,23'>
-    <TextBlock Text='设置' FontSize='23' FontWeight='SemiBold' Margin='0,0,0,18'/>
-    <Label Target='{Binding ElementName=ApiKey}' Content='OpenAI API Key' Padding='0' FontWeight='SemiBold'/>
-    <PasswordBox x:Name='ApiKey' Style='{StaticResource Field}' MaxLength='4096' Margin='0,7,0,0'
-                 AutomationProperties.Name='OpenAI API Key'/>
-    <TextBlock Text='由当前 Windows 账户加密保存。清空后保存可移除密钥。' FontSize='12' Foreground='#55685C' Margin='0,6,0,19' TextWrapping='Wrap'/>
-    <Label Target='{Binding ElementName=Model}' Content='模型 ID' Padding='0' FontWeight='SemiBold'/>
-    <TextBox x:Name='Model' Style='{StaticResource Field}' MaxLength='256' Margin='0,7,0,0'
-             AutomationProperties.Name='模型 ID' SpellCheck.IsEnabled='False'/>
-    <TextBlock Text='填写你的 OpenAI API 项目可用的文本模型名称。' FontSize='12' Foreground='#55685C' Margin='0,6,0,0' TextWrapping='Wrap'/>
-    <Label Target='{Binding ElementName=ShortcutBox}' Content='全局唤醒快捷键' Padding='0' FontWeight='SemiBold' Margin='0,17,0,0'/>
-    <Grid Margin='0,7,0,0'>
-      <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
-      <TextBox x:Name='ShortcutBox' Style='{StaticResource Field}' MaxLength='80'
-               AutomationProperties.Name='全局唤醒快捷键' SpellCheck.IsEnabled='False'/>
-      <Button x:Name='RecordShortcut' Content='录制' Grid.Column='1' Height='38' MinWidth='66' Margin='6,0,0,0' Padding='7,0'
-              AutomationProperties.Name='录制全局快捷键'/>
-      <Button x:Name='DefaultShortcut' Content='默认' ToolTip='恢复默认组合键' Grid.Column='2' Height='38' MinWidth='48' Margin='4,0,0,0' Padding='7,0'
-              AutomationProperties.Name='恢复默认快捷键'/>
-    </Grid>
-    <TextBlock x:Name='ShortcutHint' FontSize='12' Foreground='#55685C' Margin='0,6,0,0' TextWrapping='Wrap'/>
-    <Grid Margin='0,15,0,7'>
-      <TextBlock Text='窗口外观 · 悬浮球' FontWeight='SemiBold' VerticalAlignment='Center'/>
-      <Button x:Name='DefaultOrb' HorizontalAlignment='Right' Content='恢复默认' Height='26' MinWidth='66'
-              FontSize='12' Padding='8,0' AutomationProperties.Name='恢复悬浮球默认设置'/>
-    </Grid>
-    <WrapPanel Margin='0,1,0,4'>
-      <CheckBox x:Name='OrbEnabled' Content='显示悬浮球' Margin='0,0,16,5' FontSize='13'
-                Padding='4,0,0,0' VerticalContentAlignment='Center'
-                ToolTip='关闭后仍可通过托盘菜单或全局快捷键打开问答窗口。'/>
-      <CheckBox x:Name='HideOrbInFullscreen' Content='全屏应用中自动隐藏' Margin='0,0,0,5' FontSize='13'
-                Padding='4,0,0,0' VerticalContentAlignment='Center' IsEnabled='{Binding IsChecked, ElementName=OrbEnabled}'/>
-    </WrapPanel>
-    <Grid x:Name='OrbAppearance' IsEnabled='{Binding IsChecked, ElementName=OrbEnabled}'>
-      <Grid.Style><Style TargetType='Grid'>
-        <Style.Triggers><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5'/></Trigger></Style.Triggers>
-      </Style></Grid.Style>
-      <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='104'/></Grid.ColumnDefinitions>
-      <StackPanel Margin='0,0,16,0' VerticalAlignment='Center'>
-        <Grid>
-          <TextBlock Text='直径' FontSize='13'/>
-          <TextBlock x:Name='OrbSizeValue' HorizontalAlignment='Right' Foreground='#526657' FontSize='12'/>
-        </Grid>
-        <Slider x:Name='OrbSizeSlider' Style='{StaticResource AppearanceSlider}' Margin='0,1,0,7' AutomationProperties.Name='悬浮球直径'/>
-        <Grid>
-          <TextBlock Text='不透明度' FontSize='13' ToolTip='100% 为完全不透明'/>
-          <TextBlock x:Name='OrbOpacityValue' HorizontalAlignment='Right' Foreground='#526657' FontSize='12'/>
-        </Grid>
-        <Slider x:Name='OrbOpacitySlider' Style='{StaticResource AppearanceSlider}' Margin='0,1,0,0'
-                ToolTip='100% 为完全不透明' AutomationProperties.Name='悬浮球不透明度'/>
+  <Grid Background='{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}'>
+    <Grid.RowDefinitions><RowDefinition Height='*'/><RowDefinition Height='Auto'/></Grid.RowDefinitions>
+    <ScrollViewer x:Name='SettingsScroll' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled' Focusable='False'>
+      <StackPanel Margin='16,16,16,12'>
+        <Border Style='{StaticResource Section}'>
+          <StackPanel>
+            <DockPanel Margin='0,1,0,13'>
+              <Path Style='{StaticResource Icon}' Data='M9,1.5 L16,5.3 L16,12.7 L9,16.5 L2,12.7 L2,5.3 Z M2.2,5.4 L9,9.2 L15.8,5.4 M9,9.2 V16.2'/>
+              <TextBlock Style='{StaticResource Heading}' Text='API 与模型'/>
+              <TextBlock Style='{StaticResource Note}' HorizontalAlignment='Right' Text='密钥由当前 Windows 账户加密'/>
+            </DockPanel>
+            <ListBox x:Name='Provider' AutomationProperties.Name='API 服务商' ItemContainerStyle='{StaticResource ProviderTab}'
+                     KeyboardNavigation.TabNavigation='Once' KeyboardNavigation.DirectionalNavigation='Contained'
+                     Margin='0,0,0,10' TabIndex='0' Focusable='False'>
+              <ListBox.Template><ControlTemplate TargetType='ListBox'>
+                <Border Background='#EFF4F0' CornerRadius='8' Padding='3'><ItemsPresenter/></Border>
+              </ControlTemplate></ListBox.Template>
+              <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows='1'/></ItemsPanelTemplate></ListBox.ItemsPanel>
+              <ListBoxItem Content='OpenAI'/>
+              <ListBoxItem Content='DeepSeek'/>
+              <ListBoxItem Content='自定义兼容'/>
+            </ListBox>
+            <StackPanel x:Name='CustomAddress' Margin='0,0,0,10' Visibility='Collapsed'>
+              <DockPanel>
+                <Label Target='{Binding ElementName=BaseUrl}' Content='Base URL' FontSize='12'/>
+                <Button x:Name='ResetCustom' DockPanel.Dock='Right' Margin='8,0,0,0' MinWidth='54' Padding='10,0' TabIndex='2'
+                        Content='还原' ToolTip='撤销自定义接口的地址、密钥和模型改动' AutomationProperties.Name='还原自定义接口设置'/>
+                <Grid>
+                  <TextBox x:Name='BaseUrl' Style='{StaticResource Field}' MaxLength='1025' TabIndex='1' SelectionBrush='#75AE92'
+                           AutomationProperties.Name='自定义 HTTPS Base URL' SpellCheck.IsEnabled='False'/>
+                  <TextBlock Text='https://example.com/v1' IsHitTestVisible='False' TextTrimming='CharacterEllipsis'
+                             VerticalAlignment='Center' Margin='14,0,8,0' FontSize='13' Foreground='#66796F'>
+                    <TextBlock.Style><Style TargetType='TextBlock'>
+                      <Setter Property='Visibility' Value='Collapsed'/>
+                      <Style.Triggers>
+                        <DataTrigger Binding='{Binding Text, ElementName=BaseUrl}' Value=''><Setter Property='Visibility' Value='Visible'/></DataTrigger>
+                      </Style.Triggers>
+                    </Style></TextBlock.Style>
+                  </TextBlock>
+                </Grid>
+              </DockPanel>
+              <TextBlock x:Name='AddressHint' Style='{StaticResource Note}' TextTrimming='CharacterEllipsis' Margin='58,5,0,0'/>
+            </StackPanel>
+            <DockPanel>
+              <Label Target='{Binding ElementName=ApiKey}' Content='API Key'/>
+              <Button x:Name='KeyAction' DockPanel.Dock='Right' Margin='8,0,0,0' MinWidth='54' Padding='10,0' Content='清空' TabIndex='4'/>
+              <Grid>
+                <PasswordBox x:Name='ApiKey' Style='{StaticResource Field}' MaxLength='4097' TabIndex='3'
+                             AutomationProperties.HelpText='{Binding Text, ElementName=KeyHint}'
+                             AutomationProperties.Name='API Key' InputMethod.IsInputMethodEnabled='False'/>
+                <TextBlock x:Name='KeyHint' VerticalAlignment='Center' Margin='3,0' Padding='11,0'
+                           Foreground='#66796F' IsHitTestVisible='False' TextTrimming='CharacterEllipsis' FontSize='13'/>
+              </Grid>
+            </DockPanel>
+            <DockPanel Margin='0,10,0,0'>
+              <Label Target='{Binding ElementName=Model}' Content='模型 ID'/>
+              <TextBox x:Name='Model' Style='{StaticResource Field}' MaxLength='257' TabIndex='5' SelectionBrush='#75AE92'
+                       AutomationProperties.Name='模型 ID' ToolTip='填写你的 OpenAI API 项目可用的模型 ID' SpellCheck.IsEnabled='False'/>
+            </DockPanel>
+            <WrapPanel x:Name='DeepSeekModels' Margin='58,6,0,-4' Visibility='Collapsed'>
+              <Button x:Name='UseFlash' Content='Flash · 图文' Padding='10,0' FontSize='12' Height='27' TabIndex='6' Margin='0,0,6,2'
+                      ToolTip='deepseek-flash'/>
+              <Button x:Name='UsePro' Content='V4 Pro · 文字' Padding='10,0' FontSize='12' Height='27' TabIndex='7' Margin='0,0,0,2'
+                      ToolTip='deepseek-v4-pro'/>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+
+        <Border Style='{StaticResource Section}' Margin='0,12,0,12'>
+          <StackPanel>
+            <DockPanel Margin='0,0,0,10'>
+              <Button x:Name='DefaultShortcut' DockPanel.Dock='Right' Style='{StaticResource Reset}' Content='恢复默认'
+                      ToolTip='恢复默认快捷键' AutomationProperties.Name='恢复默认快捷键'/>
+              <Path Style='{StaticResource Icon}' Data='M2,3.5 H16 Q17,3.5 17,4.5 V13.5 Q17,14.5 16,14.5 H2 Q1,14.5 1,13.5 V4.5 Q1,3.5 2,3.5 Z M4,7 h0.2 M7.3,7 h0.2 M10.6,7 h0.2 M13.9,7 h0.2 M5.5,11 H12.5'/>
+              <TextBlock Style='{StaticResource Heading}' Text='快捷键与启动'/>
+            </DockPanel>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
+              <Label Target='{Binding ElementName=ShortcutBox}' Content='全局唤起'/>
+              <TextBox x:Name='ShortcutBox' Grid.Column='1' Style='{StaticResource Field}' MaxLength='80' TabIndex='8' SelectionBrush='#75AE92'
+                       AutomationProperties.Name='全局唤醒快捷键' SpellCheck.IsEnabled='False'/>
+              <Button x:Name='RecordShortcut' Content='录制' Grid.Column='2' Width='74' TabIndex='9' Padding='6,0' Margin='8,0,0,0'
+                      AutomationProperties.Name='录制全局快捷键'/>
+            </Grid>
+            <TextBlock x:Name='ShortcutHint' Style='{StaticResource Note}' Margin='58,5,0,0'/>
+            <CheckBox x:Name='AutoStart' Content='登录 Windows 时自动启动 Quick AI' Margin='-4,10,-4,0'/>
+            <TextBlock x:Name='StartupNote' Visibility='Collapsed' Style='{StaticResource Note}' Margin='0,2,0,0'/>
+          </StackPanel>
+        </Border>
+
+        <Border Style='{StaticResource Section}'>
+          <StackPanel>
+            <DockPanel Margin='0,0,0,6'>
+              <Button x:Name='DefaultOrb' DockPanel.Dock='Right' Style='{StaticResource Reset}' Content='恢复默认'
+                      AutomationProperties.Name='恢复悬浮球默认设置'/>
+              <Path Style='{StaticResource Icon}' Data='M2,3 H16 A1,1 0 0 1 17,4 V10 M8.5,14.5 H2 A1,1 0 0 1 1,13.5 V4 A1,1 0 0 1 2,3 M1,6 H17 M17,13.5 A3,3 0 1 1 11,13.5 A3,3 0 1 1 17,13.5 Z'/>
+              <TextBlock Style='{StaticResource Heading}' Text='窗口外观'/>
+            </DockPanel>
+            <CheckBox x:Name='OrbEnabled' Content='显示悬浮球' Margin='-4,0,-4,0'
+                      ToolTip='关闭后仍可通过托盘菜单或全局快捷键打开问答窗口。'/>
+            <CheckBox x:Name='HideOrbInFullscreen' Content='全屏应用中自动隐藏' Margin='-4,4,-4,0'
+                      IsEnabled='{Binding IsChecked, ElementName=OrbEnabled}'/>
+            <Grid x:Name='OrbAppearance' IsEnabled='{Binding IsChecked, ElementName=OrbEnabled}' Margin='0,10,0,0'>
+              <Grid.Style><Style TargetType='Grid'>
+                <Style.Triggers><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5'/></Trigger></Style.Triggers>
+              </Style></Grid.Style>
+              <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='108'/></Grid.ColumnDefinitions>
+              <StackPanel Margin='0,0,20,0' VerticalAlignment='Center'>
+                <DockPanel>
+                  <TextBlock x:Name='OrbSizeValue' DockPanel.Dock='Right' Foreground='#245F48' FontSize='13' FontWeight='SemiBold'/>
+                  <TextBlock Text='直径' FontSize='13' ToolTip='按 Windows 逻辑像素计算'/>
+                </DockPanel>
+                <Slider x:Name='OrbSizeSlider' Style='{StaticResource AppearanceSlider}' Margin='0,2,0,9' AutomationProperties.Name='悬浮球直径'/>
+                <DockPanel>
+                  <TextBlock x:Name='OrbOpacityValue' DockPanel.Dock='Right' Foreground='#245F48' FontSize='13' FontWeight='SemiBold'/>
+                  <TextBlock Text='不透明度' FontSize='13' ToolTip='100% 为完全不透明'/>
+                </DockPanel>
+                <Slider x:Name='OrbOpacitySlider' Style='{StaticResource AppearanceSlider}' Margin='0,2,0,0'
+                        ToolTip='100% 为完全不透明' AutomationProperties.Name='悬浮球不透明度'/>
+              </StackPanel>
+              <Border Grid.Column='1' Height='108' CornerRadius='9' BorderThickness='1' BorderBrush='#DFE9E1' ToolTip='实际大小预览'>
+                <Border.Background>
+                  <DrawingBrush Viewport='0,0,16,16' ViewportUnits='Absolute' TileMode='Tile'>
+                    <DrawingBrush.Drawing><DrawingGroup>
+                      <GeometryDrawing Brush='#F7F9F7' Geometry='M0,0 H16 V16 H0 Z'/>
+                      <GeometryDrawing Brush='#E9EFEB' Geometry='M0,0 H8 V8 H0 Z M8,8 H16 V16 H8 Z'/>
+                    </DrawingGroup></DrawingBrush.Drawing>
+                  </DrawingBrush>
+                </Border.Background>
+                <Border x:Name='OrbPreview' HorizontalAlignment='Center' VerticalAlignment='Center'
+                        IsHitTestVisible='False' AutomationProperties.Name='悬浮球预览'/>
+              </Border>
+            </Grid>
+          </StackPanel>
+        </Border>
       </StackPanel>
-      <Border Grid.Column='1' Width='104' Height='104' CornerRadius='8' BorderThickness='1' BorderBrush='#D9DFD6' ToolTip='实际大小预览'>
-        <Border.Background>
-          <DrawingBrush Viewport='0,0,20,20' ViewportUnits='Absolute' TileMode='Tile'>
-            <DrawingBrush.Drawing><DrawingGroup>
-              <GeometryDrawing Brush='#F1F2ED' Geometry='M0,0 H20 V20 H0 Z'/>
-              <GeometryDrawing Brush='#E5E8E1' Geometry='M0,0 H10 V10 H0 Z M10,10 H20 V20 H10 Z'/>
-            </DrawingGroup></DrawingBrush.Drawing>
-          </DrawingBrush>
-        </Border.Background>
-        <Border x:Name='OrbPreview' HorizontalAlignment='Center' VerticalAlignment='Center'
-                IsHitTestVisible='False' AutomationProperties.Name='悬浮球预览'/>
-      </Border>
-    </Grid>
-    <CheckBox x:Name='AutoStart' Content='登录 Windows 时自动启动 Quick AI' Margin='0,16,0,0'
-              VerticalContentAlignment='Center' FontSize='13' Foreground='#32483D' Padding='5,0,0,0'/>
-    <TextBlock x:Name='StartupNote' Visibility='Collapsed' FontSize='12' Foreground='#55685C'
-               Margin='22,3,0,0' TextWrapping='Wrap'/>
-    <TextBlock x:Name='Message' Visibility='Collapsed' TextWrapping='Wrap' Foreground='#8C442F' Margin='0,12,0,0'/>
-    <StackPanel Orientation='Horizontal' HorizontalAlignment='Right' Margin='0,22,0,0'>
-      <Button Content='取消' IsCancel='True' Margin='0,0,8,0'/>
-      <Button x:Name='Save' Content='保存' IsDefault='True' Background='#254B3E' Foreground='White'/>
-    </StackPanel>
-  </StackPanel>
-  </ScrollViewer>
+    </ScrollViewer>
+    <Border Grid.Row='1' Background='White' BorderBrush='#E0E8E2' BorderThickness='0,1,0,0' Padding='17,12,17,13'>
+      <StackPanel>
+        <TextBlock x:Name='Message' Visibility='Collapsed' TextWrapping='Wrap' FontSize='13' Foreground='#923B2D' Margin='0,0,0,10'/>
+        <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
+          <Button Content='取消' IsCancel='True' Margin='0,0,8,0' Background='#F1F4F1' Foreground='#485F53'/>
+          <Button x:Name='Save' Content='保存' IsDefault='True' Background='#205442' Foreground='White' MinWidth='88'/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
 </Window>";
     }
 }

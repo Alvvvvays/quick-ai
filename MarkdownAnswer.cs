@@ -37,7 +37,8 @@ namespace QuickAI
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             Document = new FlowDocument(live) {
                 FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI, Microsoft JhengHei UI"),
-                FontSize = 15, Foreground = new SolidColorBrush(Color.FromRgb(40, 51, 44)),
+                FontSize = 15, Foreground = new SolidColorBrush(Color.FromRgb(31, 49, 42)),
+                LineHeight = 23, LineStackingStrategy = LineStackingStrategy.MaxHeight,
                 PagePadding = new Thickness(0), TextAlignment = TextAlignment.Left
             };
         }
@@ -101,17 +102,28 @@ namespace QuickAI
             finally { EndChange(); }
         }
 
-        internal void Finish()
+        internal string CompleteWithTail(string tail)
         {
-            if (source.Length == 0) return;
+            source.Append(tail);
+            return Complete();
+        }
+
+        internal void Finish() { Complete(); }
+
+        private string Complete()
+        {
+            if (source.Length == 0) return "";
+            string markdown = SourceText;
             // A complete parse resolves constructs that can span a blank line, such as loose lists.
             BeginChange();
             try
             {
+                live.Blocks.Clear();
                 Document.Blocks.Clear();
-                AppendBlocks(Document.Blocks, SourceText);
+                AppendBlocks(Document.Blocks, markdown);
             }
             finally { EndChange(); }
+            return markdown;
         }
 
         private static void AppendBlocks(BlockCollection blocks, string markdown)

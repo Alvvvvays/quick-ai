@@ -13,6 +13,8 @@ namespace QuickAI
 {
     internal sealed class FloatingOrb : Window
     {
+        internal enum AnswerState { Idle, Generating, Ready, Interrupted }
+        private readonly Ellipse badge;
         private const int ExStyle = -20, ToolWindow = 0x80, AppWindow = 0x40000, NoActivate = 0x08000000;
         private const uint KeepZAndFocus = 0x0004 | 0x0010 | 0x0200;
         private const int NearestMonitor = 2;
@@ -44,9 +46,13 @@ namespace QuickAI
             Focusable = false;
             Cursor = Cursors.Hand;
             Width = Height = diameter;
-            var face = CreateFace();
-            face.ToolTip = "单击打开 Quick AI，拖动调整位置";
+            var face = (Viewbox)CreateFace();
+            badge = new Ellipse { Width = 12, Height = 12, Stroke = Brushes.White, StrokeThickness = 2,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0,3,3,0), IsHitTestVisible = false };
+            ((Grid)face.Child).Children.Add(badge);
             Content = face;
+            SetAnswerState(AnswerState.Idle);
             dragTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(24) };
             dragTimer.Tick += TrackDrag;
             fullscreenTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) {
@@ -56,11 +62,23 @@ namespace QuickAI
             IsVisibleChanged += delegate { if (!IsVisible) EndGesture(); };
         }
 
+        // A static marker signals background progress without stealing focus or running an animation.
+        internal void SetAnswerState(AnswerState state)
+        {
+            badge.Visibility = state == AnswerState.Idle ? Visibility.Collapsed : Visibility.Visible;
+            string hint = "单击打开 Quick AI，拖动调整位置";
+            if (state == AnswerState.Generating) { badge.Fill = Brushes.Goldenrod; hint = "正在回答，单击查看进度"; }
+            if (state == AnswerState.Ready) { badge.Fill = Brushes.MediumSpringGreen; hint = "回答已完成，单击查看"; }
+            if (state == AnswerState.Interrupted) { badge.Fill = Brushes.Coral; hint = "回答未完成，单击查看"; }
+            ((FrameworkElement)Content).ToolTip = hint;
+            AutomationProperties.SetHelpText(this, hint);
+        }
+
         internal static FrameworkElement CreateFace()
         {
             var art = new Grid { Width = 48, Height = 48 };
             art.Children.Add(new Ellipse {
-                Margin = new Thickness(0.6), Fill = new SolidColorBrush(Color.FromRgb(37,75,62)),
+                Margin = new Thickness(0.6), Fill = new SolidColorBrush(Color.FromRgb(32,84,66)),
                 Stroke = new SolidColorBrush(Color.FromRgb(205,220,203)), StrokeThickness = 1.15
             });
             art.Children.Add(new Path {

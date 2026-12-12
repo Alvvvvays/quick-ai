@@ -19,10 +19,66 @@ namespace QuickAI
         private void ConnectImageControls()
         {
             Find<Button>("AddImageButton").Click += delegate { PickImage(); };
+            Find<Button>("PreviewButton").Click += delegate {
+                if (draftImage != null) PreviewImage(draftImage.Bytes, null);
+            };
             Find<Button>("RemoveImageButton").Click += delegate { ClearDraftImage(); question.Focus(); };
+            AllowDrop = true;
+            PreviewDragEnter += DragImage;
+            PreviewDragOver += DragImage;
+            PreviewDragLeave += delegate { Find<Border>("DropHint").Visibility = Visibility.Collapsed; };
+            PreviewDrop += delegate(object sender, DragEventArgs e) {
+                Find<Border>("DropHint").Visibility = Visibility.Collapsed;
+                if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+                e.Handled = true;
+                e.Effects = DragDropEffects.None;
+                if ((e.AllowedEffects & DragDropEffects.Copy) == 0 || dialogOpen || exiting) return;
+                if (PasteImageData(e.Data)) { e.Effects = DragDropEffects.Copy; question.Focus(); }
+                else ImageFeedback("请一次拖入一张 PNG 或 JPEG 图片。");
+            };
             DataObject.AddPastingHandler(question, delegate(object sender, DataObjectPastingEventArgs e) {
                 if (!e.IsDragDrop && PasteImageData(e.SourceDataObject)) e.CancelCommand();
             });
+        }
+
+        private void DragImage(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+            e.Handled = true;
+            e.Effects = dialogOpen || exiting ? DragDropEffects.None : e.AllowedEffects & DragDropEffects.Copy;
+            Find<Border>("DropHint").Visibility = e.Effects == DragDropEffects.None ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private Button SentPictureButton(Image thumbnail, string id)
+        {
+            var open = new Button { Content = thumbnail, HorizontalAlignment = HorizontalAlignment.Right,
+                Padding = new Thickness(2), ToolTip = "查看已发送的图片" };
+            System.Windows.Automation.AutomationProperties.SetName(open, "查看提问图片");
+            open.Click += delegate { PreviewImage(null, id); };
+            return open;
+        }
+
+        private async void PreviewImage(byte[] bytes, string id)
+        {
+            if (dialogOpen || exiting) return;
+            dialogOpen = true;
+            try
+            {
+                var image = await Task.Run(delegate {
+                    if (id == null) return AttachedImage.DecodePreview(bytes);
+                    var record = archive == null ? null : archive.Read(id);
+                    return record == null ? null : AttachedImage.DecodePreview(record.ImageBytes);
+                });
+                if (exiting || !IsVisible) return;
+                if (image == null) ImageFeedback("这张图片已删除或未能保存。");
+                else AttachedImage.ShowPreview(this, image);
+            }
+            catch (Exception error)
+            {
+                if (!IsImageError(error)) throw;
+                ImageFeedback("无法预览这张图片。");
+            }
+            finally { dialogOpen = false; if (!exiting) question.Focus(); }
         }
 
         private void PickImage()
@@ -174,7 +230,7 @@ namespace QuickAI
             Find<TextBlock>("AttachmentMeta").Text = image == null ? "" :
                 String.Format("{0} × {1}  ·  仅本次发送", image.PixelWidth, image.PixelHeight);
             Find<Border>("AttachmentTray").Visibility = image == null ? Visibility.Collapsed : Visibility.Visible;
-            Find<TextBlock>("Placeholder").Text = image == null ? "输入你的问题…" : "想了解图中的什么？";
+            Find<TextBlock>("Placeholder").Text = image == null ? "输入问题，或粘贴截图…" : "想了解图中的什么？";
         }
 
         private void ClearDraftImage()

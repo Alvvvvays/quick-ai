@@ -201,12 +201,18 @@ namespace QuickAI
 
         internal ArchivedQuestion Read(string id)
         {
-            return ReadRecord(id, false);
+            return ReadRecord(id, true, true);
         }
 
         internal ArchivedQuestion ReadSummary(string id)
         {
-            return ReadRecord(id, true);
+            return ReadRecord(id, false, false);
+        }
+
+        // Full-text search needs the answer, but never the (potentially much larger) attachment.
+        internal ArchivedQuestion ReadSearchText(string id)
+        {
+            return ReadRecord(id, true, false);
         }
 
         internal bool Delete(string id)
@@ -234,7 +240,7 @@ namespace QuickAI
             }
         }
 
-        private ArchivedQuestion ReadRecord(string id, bool summary)
+        private ArchivedQuestion ReadRecord(string id, bool includeAnswer, bool includeImage)
         {
             long ticks;
             if (!ParseId(id, out ticks)) return null;
@@ -281,13 +287,13 @@ namespace QuickAI
                             if (fields.ReadByte() != 1) throw new InvalidDataException();
                             entry = new ArchivedQuestion { Id = id, DateUtc = new DateTime(ticks, DateTimeKind.Utc),
                                 Model = ReadField(fields, data, false), Prompt = ReadField(fields, data, false),
-                                Answer = ReadField(fields, data, summary), Status = ReadField(fields, data, false),
+                                Answer = ReadField(fields, data, !includeAnswer), Status = ReadField(fields, data, false),
                                 HasImage = hasImage, IsFavorite = favorite };
                             if (fields.BaseStream.Position != data.Length) throw new InvalidDataException();
                         }
                     }
                     finally { Array.Clear(data, 0, data.Length); }
-                    if (hasImage && !summary)
+                    if (hasImage && includeImage)
                     {
                         try
                         {
@@ -400,16 +406,22 @@ namespace QuickAI
                 if (textBytes + 21 > MaxTextBytes) throw new InvalidDataException();
                 byte[] entropy = hasImage ? Encoding.ASCII.GetBytes(id) : null;
                 byte[] cipher;
-                using (var memory = new MemoryStream())
+                // Preallocate once so growing the stream cannot strand earlier plaintext buffers.
+                using (var memory = new MemoryStream((int)textBytes + 21))
                 using (var writer = new BinaryWriter(memory, Encoding.UTF8))
                 {
-                    writer.Write((byte)1);
-                    writer.Write(model);
-                    writer.Write(prompt);
-                    writer.Write(answer);
-                    writer.Write(status);
-                    writer.Flush();
-                    byte[] data = memory.ToArray();
+                    byte[] data;
+                    try
+                    {
+                        writer.Write((byte)1);
+                        writer.Write(model);
+                        writer.Write(prompt);
+                        writer.Write(answer);
+                        writer.Write(status);
+                        writer.Flush();
+                        data = memory.ToArray();
+                    }
+                    finally { Array.Clear(memory.GetBuffer(), 0, (int)memory.Length); }
                     try { cipher = ProtectedData.Protect(data, entropy, DataProtectionScope.CurrentUser); }
                     finally { Array.Clear(data, 0, data.Length); }
                 }
@@ -445,6 +457,7 @@ namespace QuickAI
                 try { if (staging != null) File.Delete(staging); }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
+                catch (SecurityException) { }
             }
         }
     }

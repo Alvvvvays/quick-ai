@@ -3,6 +3,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -21,6 +23,65 @@ namespace QuickAI
         internal int PixelHeight { get; private set; }
 
         private AttachedImage() {}
+
+        // Only decode the final, locally prepared bytes when the user requests a large preview.
+        internal static BitmapSource DecodePreview(byte[] bytes)
+        {
+            if (bytes == null) return null;
+            using (var input = new MemoryStream(bytes, false))
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                image.StreamSource = input;
+                image.EndInit();
+                image.Freeze();
+                return image;
+            }
+        }
+
+        internal static void ShowPreview(Window owner, BitmapSource picture)
+        {
+            Rect area = SystemParameters.WorkArea;
+            var viewer = new Window {
+                Title = String.Format("图片预览    {0} × {1}", picture.PixelWidth, picture.PixelHeight),
+                Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
+                Background = new SolidColorBrush(Color.FromRgb(248,249,246)), FontFamily = owner.FontFamily,
+                MinWidth = Math.Min(300, area.Width), MinHeight = Math.Min(200, area.Height),
+                Width = Math.Min(area.Width, Math.Max(400, Math.Min(1040, picture.PixelWidth + 40))),
+                Height = Math.Min(area.Height, Math.Max(270, Math.Min(800, picture.PixelHeight + 96)))
+            };
+            var photo = new Image { Source = picture, Stretch = Stretch.Uniform, Cursor = Cursors.Hand };
+            RenderOptions.SetBitmapScalingMode(photo, BitmapScalingMode.HighQuality);
+            var scroller = new ScrollViewer { Content = photo, Margin = new Thickness(10,10,10,0) };
+            var toggle = new Button { Padding = new Thickness(14,4,14,4), Margin = new Thickness(6,8,6,9),
+                Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromRgb(187,206,194)),
+                Foreground = new SolidColorBrush(Color.FromRgb(32,84,66)), HorizontalAlignment = HorizontalAlignment.Center,
+                Cursor = Cursors.Hand, ToolTip = "单击图片也可切换，Esc 关闭预览" };
+            var root = new DockPanel();
+            DockPanel.SetDock(toggle, Dock.Bottom);
+            root.Children.Add(toggle);
+            root.Children.Add(scroller);
+            viewer.Content = root;
+            bool fit = false;
+            Action switchScale = delegate {
+                fit = !fit;
+                double scale = VisualTreeHelper.GetDpi(viewer).DpiScaleX;
+                photo.Width = fit ? Double.NaN : picture.PixelWidth / scale;
+                photo.Height = fit ? Double.NaN : picture.PixelHeight / scale;
+                scroller.HorizontalScrollBarVisibility = scroller.VerticalScrollBarVisibility =
+                    fit ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+                toggle.Content = fit ? "查看原尺寸" : "适应窗口";
+            };
+            switchScale();
+            toggle.Click += delegate { switchScale(); };
+            photo.MouseLeftButtonUp += delegate { switchScale(); };
+            viewer.PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
+                if (e.Key == Key.Escape) { e.Handled = true; viewer.Close(); }
+            };
+            viewer.ShowDialog();
+        }
 
         internal static AttachedImage FromFile(string path)
         {

@@ -7,8 +7,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Quick AI")]
 [assembly: AssemblyDescription("Windows 桌面快捷问答")]
 [assembly: AssemblyProduct("Quick AI")]
-[assembly: AssemblyVersion("0.5.3.0")]
-[assembly: AssemblyFileVersion("0.5.3.0")]
+[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyFileVersion("0.6.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace QuickAI
@@ -31,7 +31,7 @@ namespace QuickAI
                 {
                     if (gate == null) return;
                     var preferences = Preferences.Load();
-                    window = new MainWindow(preferences, ApiClient.StreamAsync, QuestionArchive.ForCurrentUser());
+                    window = new MainWindow(preferences, ApiClient.StreamForEndpointAsync, QuestionArchive.ForCurrentUser());
                     app.MainWindow = window;
                     using (var shell = new DesktopShell(window, window.ShowPanel, window.TogglePanel,
                                                          window.NewChat, window.Settings, window.Quit))
